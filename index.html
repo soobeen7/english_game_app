@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Secret Tile Breaker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        /* === Custom Animations & Styles === */
+        @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap');
+
+        body {
+            font-family: 'Share Tech Mono', monospace;
+            background-color: #050505;
+            color: #22c55e;
+            user-select: none;
+            overflow: hidden;
+        }
+
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #111; }
+        ::-webkit-scrollbar-thumb { background: #22c55e; }
+
+        /* 타일 스타일 및 깨짐 애니메이션 */
+        .tile-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            grid-template-rows: repeat(4, 1fr);
+            gap: 2px;
+            padding: 2px;
+            background-color: #000;
+        }
+        
+        .tile {
+            background-color: #111827;
+            border: 1px solid rgba(34, 197, 94, 0.3);
+            transition: all 0.4s cubic-bezier(0.36, -0.64, 0.34, 1.76);
+            position: relative;
+            overflow: hidden;
+            background-image: repeating-linear-gradient(
+                45deg,
+                transparent,
+                transparent 10px,
+                rgba(34, 197, 94, 0.05) 10px,
+                rgba(34, 197, 94, 0.05) 20px
+            );
+        }
+
+        .tile::after {
+            content: '';
+            position: absolute;
+            top: 50%; left: 50%;
+            width: 20px; height: 20px;
+            background: rgba(34, 197, 94, 0.1);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 15px rgba(34, 197, 94, 0.2);
+        }
+
+        .tile.shattered {
+            transform: scale(0.2) rotate(45deg);
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* 오답 효과 */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-10px) rotate(-1deg); }
+            40%, 80% { transform: translateX(10px) rotate(1deg); }
+        }
+        .shake { animation: shake 0.4s ease-in-out; }
+
+        /* 콤보 효과 */
+        @keyframes comboGlow {
+            0%, 100% { box-shadow: inset 0 0 20px rgba(239, 68, 68, 0.5), 0 0 20px rgba(239, 68, 68, 0.5); border-color: #ef4444; }
+            50% { box-shadow: inset 0 0 50px rgba(239, 68, 68, 0.8), 0 0 50px rgba(239, 68, 68, 0.8); border-color: #f87171; }
+        }
+        .combo-active { animation: comboGlow 1s infinite; }
+
+        .timer-bar { transition: width 0.1s linear; }
+
+        /* 버튼 스타일 */
+        .btn-neon {
+            background: transparent;
+            border: 1px solid #22c55e;
+            color: #22c55e;
+            transition: all 0.2s;
+            text-transform: uppercase;
+            cursor: pointer;
+        }
+        .btn-neon:hover {
+            background: rgba(34, 197, 94, 0.2);
+            box-shadow: 0 0 10px rgba(34, 197, 94, 0.5);
+        }
+        .btn-neon:active { transform: scale(0.95); }
+        
+        .btn-red {
+            border-color: #ef4444;
+            color: #ef4444;
+        }
+        .btn-red:hover {
+            background: rgba(239, 68, 68, 0.2);
+            box-shadow: 0 0 10px rgba(239, 68, 68, 0.5);
+        }
+
+        .chunk-slot { cursor: pointer; }
+        .chunk-slot.filled {
+            box-shadow: 0 0 15px rgba(34, 197, 94, 0.6);
+            border-color: #4ade80;
+            color: #fff;
+            text-shadow: 0 0 5px #22c55e;
+            background-color: rgba(34, 197, 94, 0.1);
+        }
+
+        /* 파티클 이펙트 */
+        .particle {
+            position: absolute;
+            width: 8px; height: 8px;
+            background-color: #22c55e;
+            border-radius: 50%;
+            pointer-events: none;
+            box-shadow: 0 0 10px #22c55e;
+            animation: explode 0.8s ease-out forwards;
+        }
+        @keyframes explode {
+            0% { transform: scale(1); opacity: 1; }
+            100% { transform: scale(0) translate(var(--tx), var(--ty)); opacity: 0; }
+        }
+
+        /* 퍼펙트 텍스트 팝업 */
+        @keyframes perfectPopup {
+            0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0; filter: blur(10px); }
+            50% { transform: translate(-50%, -50%) scale(1.2); opacity: 1; filter: blur(0px); text-shadow: 0 0 30px #4ade80, 0 0 60px #4ade80; }
+            100% { transform: translate(-50%, -50%) scale(1); opacity: 1; text-shadow: 0 0 20px #22c55e; }
+        }
+        .perfect-text {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 6rem;
+            font-weight: bold;
+            color: #fff;
+            z-index: 50;
+            animation: perfectPopup 1s forwards;
+        }
+
+        @keyframes flashRed {
+            0%, 100% { background-color: transparent; }
+            50% { background-color: rgba(239, 68, 68, 0.3); }
+        }
+        .flash-red { animation: flashRed 0.5s; }
+        .fade-transition { transition: opacity 0.5s ease-in-out; }
+        
+        .scanlines::before {
+            content: " ";
+            display: block;
+            position: absolute;
+            top: 0; left: 0; bottom: 0; right: 0;
+            background: linear-gradient(to bottom, rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%);
+            background-size: 100% 4px;
+            z-index: 40;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col items-center justify-center p-2 md:p-4">
+
+    <!-- 상단 전체 컨트롤 (타이틀 및 네비게이션 버튼) -->
+    <div class="w-full max-w-6xl flex-none flex justify-between items-center mb-2 md:mb-4 px-2">
+        <div class="text-xl md:text-2xl font-bold text-green-500 tracking-widest drop-shadow-[0_0_8px_rgba(34,197,94,0.5)]">
+            SECRET TILE BREAKER
+        </div>
+        <div class="flex gap-2 md:gap-4">
+            <button onclick="resetToHome()" class="btn-neon px-3 py-1 md:px-4 md:py-2 text-xs md:text-sm font-bold rounded border-zinc-600 text-zinc-400 hover:text-green-400 hover:border-green-400" title="시작 화면으로 돌아가기">
+                [ HOME ]
+            </button>
+            <button onclick="startGame()" class="btn-neon px-3 py-1 md:px-4 md:py-2 text-xs md:text-sm font-bold rounded border-zinc-600 text-zinc-400 hover:text-green-400 hover:border-green-400" title="현재 게임 리셋 후 재시작">
+                [ REBOOT ]
+            </button>
+        </div>
+    </div>
+
+    <!-- 메인 게임 컨테이너 (화면 높이에 맞춰 유연하게 반응) -->
+    <div id="game-container" class="relative w-full max-w-6xl flex-1 min-h-0 bg-zinc-950 border-2 border-green-600 rounded-xl flex flex-col shadow-[0_0_30px_rgba(34,197,94,0.15)] transition-colors duration-300 overflow-hidden scanlines">
+        
+        <!-- ========================================== -->
+        <!-- VIEW 1: START SCREEN (시작 화면) -->
+        <!-- ========================================== -->
+        <div id="view-start" class="absolute inset-0 z-30 bg-black flex flex-col items-center justify-center fade-transition">
+            <h1 class="text-5xl md:text-8xl font-bold text-white mb-4 tracking-tighter drop-shadow-[0_0_20px_rgba(34,197,94,0.8)] text-center">
+                SECRET<br><span class="text-green-500">TILE BREAKER</span>
+            </h1>
+            <p class="text-zinc-400 text-base md:text-xl mb-8 md:mb-12 text-center max-w-2xl px-4 font-sans">
+                화면 중앙의 타일들을 부수고 숨겨진 비밀 이미지를 밝혀내십시오.<br>
+                선생님이 학생의 대답을 듣고 컨트롤 패널을 조작하여 게임을 진행합니다.
+            </p>
+            <div class="space-y-4 text-center">
+                <button onclick="startGame()" class="btn-neon px-8 py-3 md:px-12 md:py-4 text-xl md:text-3xl font-bold rounded-lg bg-green-900/20 animate-pulse">
+                    MISSION START
+                </button>
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- VIEW 2: GAME BOARD (게임 진행 화면) -->
+        <!-- ========================================== -->
+        <div id="view-game" class="absolute inset-0 z-10 flex flex-col opacity-0 pointer-events-none fade-transition bg-zinc-950">
+            
+            <!-- 상단 헤더 정보 (높이 고정) -->
+            <div class="w-full p-2 md:p-4 flex-none flex justify-between items-center z-20 bg-black/80 border-b border-green-900/50">
+                <div class="flex flex-col">
+                    <span class="text-lg md:text-xl font-bold tracking-widest text-green-400">SYSTEM <span id="stage-text">STAGE 1</span></span>
+                    <span class="text-xs md:text-sm text-green-600">TARGET: <span id="target-score-display">2000</span></span>
+                </div>
+                <div class="text-center">
+                    <div class="text-2xl md:text-3xl font-bold text-white drop-shadow-[0_0_8px_rgba(34,197,94,0.8)]"><span id="score">0</span> <span class="text-sm md:text-lg text-green-500">PTS</span></div>
+                    <div id="combo-text" class="text-red-500 font-bold text-sm md:text-xl opacity-0 transition-opacity duration-200">2 COMBO!</div>
+                </div>
+            </div>
+
+            <!-- 타일 영역 (화면 크기에 맞춰 유연하게 비율 4:6 중 4로 설정) -->
+            <div class="relative min-h-0 flex items-center justify-center p-2 md:p-4" style="flex: 4;">
+                <div class="relative w-full h-full max-w-5xl border border-zinc-800 rounded-lg overflow-hidden shadow-2xl bg-black">
+                    <div id="background-image" class="absolute inset-0 bg-cover bg-center transition-all duration-1000"></div>
+                    <div id="tile-container" class="absolute inset-0 tile-grid z-10"></div>
+                    <div id="effect-layer" class="absolute inset-0 z-20 pointer-events-none"></div>
+                </div>
+                
+                <!-- 스테이지 전환 알림 오버레이 -->
+                <div id="stage-alert" class="absolute inset-0 z-30 bg-black/80 flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+                    <h2 id="stage-alert-text" class="text-3xl md:text-5xl font-bold text-white tracking-widest drop-shadow-[0_0_20px_rgba(34,197,94,1)] text-center whitespace-pre-line"></h2>
+                </div>
+            </div>
+
+            <!-- 하단 선생님 컨트롤 패널 (화면 크기에 맞춰 유연하게 비율 4:6 중 6으로 설정) -->
+            <div id="control-panel" class="min-h-0 bg-zinc-950 border-t border-green-800 p-4 md:p-8 flex flex-col justify-center relative z-20 overflow-y-auto" style="flex: 6;">
+                <div class="absolute top-2 left-4 text-xs text-green-700">TEACHER CONTROL PANEL</div>
+                
+                <div id="panel-waiting" class="flex flex-col items-center justify-center w-full h-full">
+                    <p class="text-zinc-500 animate-pulse">SYSTEM STANDBY...</p>
+                </div>
+
+                <div id="panel-stage1" class="hidden flex-col items-center justify-center w-full h-full"></div>
+                <div id="panel-stage2" class="hidden flex-col items-center justify-center w-full h-full"></div>
+                <div id="panel-stage3" class="hidden flex-col items-center justify-center w-full h-full"></div>
+                
+                <div id="panel-result" class="hidden flex-col items-center justify-center w-full h-full">
+                    <h2 id="result-message" class="text-xl md:text-3xl font-bold text-center"></h2>
+                    <button id="btn-next-action" class="btn-neon px-6 py-2 md:px-8 md:py-3 text-lg md:text-xl font-bold rounded mt-4">NEXT >></button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+<script>
+/**
+ * ==========================================
+ * [GAME CONFIGURATION] 선생님 설정 영역
+ * ==========================================
+ */
+const GAME_CONFIG = {
+    TARGET_SCORE: 2000,
+    BACKGROUND_IMAGE_URL: 'https://images.unsplash.com/photo-1526304640581-d334cdbbf45e?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80',
+    
+    // Stage 1 (24문제) : O/X 퀴즈
+    STAGE_1_DATA: [
+        { korean: "너 자신을 더 크게 보이게 만들어야만 해.", english: "You got to make yourself look bigger.", isCorrectPair: true },
+        { korean: "먼저 저 근육들을 아주 높이 들어 올려야 해.", english: "First you got to lift those guns real high.", isCorrectPair: true },
+        { korean: "그녀는 가방을 찾으러 다시 와야만 해.", english: "She's got to come back for the car.", isCorrectPair: false }, // purse -> car
+        { korean: "그거 참 틀림없이 이상할 거야.", english: "It's got to be so weird.", isCorrectPair: true },
+        { korean: "식은 죽 먹기지, 자신감 있게.", english: "Easy breezy, confident.", isCorrectPair: true },
+        { korean: "넌 할 수 있어.", english: "You lost this.", isCorrectPair: false }, // got -> lost
+        { korean: "넌 타고났어.", english: "You're a natural.", isCorrectPair: true },
+        { korean: "너 정말 잘하고 있어.", english: "You're doing great.", isCorrectPair: true },
+        { korean: "이제 곧 친구를 사귀게 될 거야.", english: "You'll be losing a friend any minute now.", isCorrectPair: false }, // making -> losing
+        { korean: "빰! 넌 준비됐어.", english: "Bam! You're ready.", isCorrectPair: true },
+        { korean: "그리고 그녀가 그렇게 돌아오면... 붐! 새로운 친구가 생기는 거지.", english: "And when she does... boom! New friend.", isCorrectPair: true },
+        { korean: "이것 좀 봐봐.", english: "Throw this out.", isCorrectPair: false }, // Check -> Throw
+        { korean: "기술을 완전히 익혀.", english: "Master the techniques.", isCorrectPair: true },
+        { korean: "그것들을 테스트해 볼 시간이야.", english: "Time to put them to the test.", isCorrectPair: true },
+        { korean: "저기 그녀 가는 것 좀 봐.", english: "Look at him go.", isCorrectPair: false }, // her -> him
+        { korean: "나 완전 우스꽝스러워 보여.", english: "I look ridiculous.", isCorrectPair: true },
+        { korean: "사람들에게 사랑받는 방법은 넘어지는 거야.", english: "The way to get people to like you is to stumble.", isCorrectPair: true },
+        { korean: "영어를 배우는 방법은 매일 연습하는 거야.", english: "The way to learn English is to sleep every day.", isCorrectPair: false }, // practice -> sleep
+        { korean: "네 자신을 자신감 있어 보이게 만들어.", english: "Make yourself look confident.", isCorrectPair: true },
+        { korean: "난 이게 친구를 사귀는 것에 대한 건 줄 알았어.", english: "I thought this was about making friends.", isCorrectPair: true },
+        { korean: "우리를 위한 최고의 집을 꿈꾸도록 확실히 하자.", english: "Let's make sure we destroy the best home for us.", isCorrectPair: false }, // dream -> destroy
+        { korean: "문을 반드시 잠그도록 할게.", english: "I will make sure to lock the door.", isCorrectPair: true },
+        { korean: "도착하면 잊지 말고 꼭 전화해.", english: "Make sure you call me when you arrive.", isCorrectPair: true },
+        { korean: "나는 천장이 높은 집을 꿈꿔.", english: "I dream for a home with low ceilings.", isCorrectPair: false } // high -> low
+    ],
+
+    // Stage 2 (36문제) : 4지선다 빈칸
+    STAGE_2_DATA: [
+        { question: "She dreams of _____ around the world.", options: ["traveling", "playing", "walking", "sleeping"], answer: "traveling" },
+        { question: "You _____ be homeless too.", options: ["must", "can", "will", "should"], answer: "must" },
+        { question: "You must be _____ after the long trip.", options: ["exhausted", "happy", "angry", "rich"], answer: "exhausted" },
+        { question: "The city is trying to _____ the cave.", options: ["bulldoze", "build", "paint", "clean"], answer: "bulldoze" },
+        { question: "We are just trying to _____ excuse me.", options: ["say", "hear", "write", "run"], answer: "say" },
+        { question: "Wow, this pizza is absolutely _____!", options: ["legit", "broke", "sad", "fast"], answer: "legit" },
+        { question: "Don't be _____ to dream big, guys.", options: ["afraid", "happy", "excited", "slow"], answer: "afraid" },
+        { question: "I can't go out. I'm completely _____.", options: ["broke", "rich", "tall", "smart"], answer: "broke" },
+        { question: "Trust me, this handcrafted bag is the real _____.", options: ["deal", "fake", "toy", "food"], answer: "deal" },
+        { question: "Do you want _____ on this?", options: ["in", "out", "up", "down"], answer: "in" },
+        { question: "Just _____ it up for one night.", options: ["suck", "blow", "give", "take"], answer: "suck" },
+        { question: "Does it really make your _____ come true?", options: ["dreams", "nightmares", "tears", "money"], answer: "dreams" },
+        { question: "Hard work will make your dreams _____ true.", options: ["come", "go", "stay", "leave"], answer: "come" },
+        { question: "This is all the _____ we have.", options: ["money", "time", "food", "water"], answer: "money" },
+        { question: "We got to find some _____!", options: ["shelter", "danger", "monster", "problem"], answer: "shelter" },
+        { question: "What are you trying to say, _____?", options: ["dude", "mom", "sir", "robot"], answer: "dude" },
+        { question: "Why don't you just _____ it?", options: ["wing", "leg", "arm", "head"], answer: "wing" },
+        { question: "I'm just gonna play it by _____.", options: ["ear", "eye", "nose", "mouth"], answer: "ear" },
+        { question: "Hit me _____ whenever you want to hang.", options: ["up", "down", "on", "off"], answer: "up" },
+        { question: "You okay _____ him like that?", options: ["ghosting", "meeting", "calling", "helping"], answer: "ghosting" },
+        { question: "I'll be _____ with you.", options: ["right", "left", "wrong", "far"], answer: "right" },
+        { question: "Can you make it less _____?", options: ["cringe", "cool", "sweet", "funny"], answer: "cringe" },
+        { question: "Need any help covering your _____?", options: ["tracks", "face", "hands", "feet"], answer: "tracks" },
+        { question: "_____ yourselves out.", options: ["Knock", "Punch", "Kick", "Jump"], answer: "Knock" },
+        { question: "My brain _____ for a sec.", options: ["lagged", "ran", "flew", "died"], answer: "lagged" },
+        { question: "Catch you on the _____ side.", options: ["flip", "front", "top", "bottom"], answer: "flip" },
+        { question: "What's the _____?", options: ["tea", "coffee", "water", "juice"], answer: "tea" },
+        { question: "Bestie, _____ the tea.", options: ["spill", "drink", "make", "buy"], answer: "spill" },
+        { question: "I'm just gonna ghost _____.", options: ["early", "late", "now", "never"], answer: "early" },
+        { question: "Bro thinks he's the _____ character.", options: ["main", "sub", "side", "extra"], answer: "main" },
+        { question: "I literally can't _____.", options: ["even", "odd", "one", "two"], answer: "even" },
+        { question: "Pull yourself _____, man.", options: ["together", "apart", "away", "up"], answer: "together" },
+        { question: "I'm trying, but you gotta meet me _____.", options: ["halfway", "allway", "nowhere", "everywhere"], answer: "halfway" },
+        { question: "Keeping it _____ today.", options: ["low-key", "high-key", "loud", "crazy"], answer: "low-key" },
+        { question: "Stop _____ the chat.", options: ["spamming", "reading", "typing", "watching"], answer: "spamming" },
+        { question: "Her attitude did a _____.", options: ["180", "360", "90", "zero"], answer: "180" }
+    ],
+
+    // Stage 3 (60문제) : 청크 배열
+    STAGE_3_DATA: [
+        { korean: "이 영화관을 안전한 안식처로 만드는 것이 우리의 의무야.", chunks: ["It's our duty", "to make this theater", "a safe haven."] },
+        { korean: "너에게 진실을 말해주는 게 내 의무인 것 같아.", chunks: ["I feel like", "it's my duty", "to tell you the truth."] },
+        { korean: "내가 안 해봤을 거라고 대체 왜 생각하는 거야?", chunks: ["What makes you think", "I haven't?"] },
+        { korean: "걔가 진짜(진국)라고 왜 생각하는 거야?", chunks: ["What makes you think", "he is legit?"] },
+        { korean: "너희들은 하나도 신경 안 쓰는 것처럼 보여.", chunks: ["You guys look like", "you don't care."] },
+        { korean: "걔 겉으론 티 안 내는데 은근히 빡친 것 같아.", chunks: ["She looks like", "she's low-key annoyed."] },
+        { korean: "거기 새로 생긴 식당 진짜 찐으로 맛있다더라.", chunks: ["I hear", "the new restaurant is", "legit amazing."] },
+        { korean: "첫 데이트 끝나고 걔가 남자애 잠수 이별로 찼다더라.", chunks: ["I hear", "she ghosted him", "after the first date."] },
+        { korean: "무슨 일이 있어도, 비는 항상 내 친구일 거야.", chunks: ["No matter what happens,", "rain will always be", "my friend."] },
+        { korean: "무슨 일이 있어도, 내가 널 지지할게(네 뒤에 있을게).", chunks: ["No matter what happens,", "I've got your back."] },
+        { korean: "우린 그저 조용히 시킬 다음 타겟을 고르기만 하면 돼.", chunks: ["We just got to pick", "the next one", "to shush."] },
+        { korean: "너 사람들 연락 씹고 잠수타는 짓 좀 무조건 그만둬야 해.", chunks: ["You've got to", "stop ghosting people."] },
+        { korean: "와, 대박이다. 이거 완전히 먹혔어!", chunks: ["Wow, that was amazing.", "It totally worked!"] },
+        { korean: "좋은 생각이야. 우리 흩어지자.", chunks: ["Good idea.", "Let's split up."] },
+        { korean: "응, 나도 알아. 올해는 진짜 우리의 해가 될 거야!", chunks: ["Yeah, I know.", "This is our year!"] },
+        { korean: "너 비웃은 거 아니야. 그냥 기침한 거야.", chunks: ["I wasn't", "laughing at you.", "I was just coughing."] },
+        { korean: "나 이 뱀파이어 영화에 은근히 푹 빠졌어.", chunks: ["I'm low-key obsessed", "with this vampire movie."] },
+        { korean: "그 영화 로맨스 스토리 진짜 오글거려.", chunks: ["The love story", "in that movie", "was so cringe."] },
+        { korean: "우리가 지금 여기 분위기를 초치고 있어(갑분싸 만들고 있어).", chunks: ["We are just", "killing the vibe", "here."] },
+        { korean: "그냥 꾹 참고 걔한테 사과해.", chunks: ["Just suck it up", "and apologize to him."] },
+        { korean: "오늘은 이 정도면 충분할 것 같네요.", chunks: ["That should do it", "for today."] },
+        { korean: "나 지금 차가 막혀서 꼼짝도 못 하고 있어.", chunks: ["I'm stuck", "in traffic", "right now."] },
+        { korean: "비가 그칠 기미가 전혀 안 보이네.", chunks: ["The rain shows", "no signs of", "stopping."] },
+        { korean: "전혀 걱정할 거 없어.", chunks: ["There's nothing", "to worry about."] },
+        { korean: "시험이 내가 생각했던 것보다 덜 어려웠어.", chunks: ["The exam was", "less difficult than", "I thought it would be."] },
+        { korean: "우리가 널 거기서 안전하게 꺼내줄게.", chunks: ["We will", "get you out of there", "safely."] },
+        { korean: "나가기 전에 문 잠그는 거 절대 잊지 마.", chunks: ["Make sure to", "lock the door", "before you leave."] },
+        { korean: "우리는 결국 하루 종일 집에만 있었어.", chunks: ["We ended up", "staying home", "all day."] },
+        { korean: "밑을 보지 말고, 그냥 내 손을 꽉 잡아!", chunks: ["Don't look down,", "just grab", "my hand!"] },
+        { korean: "누구 빨리 수건 좀 가져다줘!", chunks: ["Someone get me", "a towel,", "quick!"] },
+        { korean: "오 맙소사, 나 핸드폰 잃어버린 줄 알았잖아!", chunks: ["Oh my gosh,", "I thought I lost", "my phone!"] },
+        { korean: "아 진짜 제발, 우리 지각하겠다고!", chunks: ["Come on,", "we are going to", "be late!"] },
+        { korean: "미끄러지지 마, 내가 꽉 잡고 있어!", chunks: ["Don't slip,", "I got", "you!"] },
+        { korean: "기겁하지 말고 들어, 내가 네 노트북 고장 냈어.", chunks: ["Don't freak out,", "but I broke", "your laptop."] },
+        { korean: "이 상자들 옮기는 것 좀 도와줄 수 있어?", chunks: ["Could you", "lend a hand", "with these boxes?"] },
+        { korean: "나 지금 좀 곤란한 상황에 처했어. 도와줄 수 있어?", chunks: ["I'm in a bit of a jam", "right now.", "Can you help?"] },
+        { korean: "아직 위기를 벗어난 건 아니야.", chunks: ["We are not", "out of the woods", "yet."] },
+        { korean: "그는 넘어졌지만 그냥 대수롭지 않게 훌훌 털고 일어났어.", chunks: ["He fell down", "but just brushed", "it off."] },
+        { korean: "아무것도 아닌 일로 호들갑 좀 떨지 마. 나 괜찮아.", chunks: ["Stop making a big deal", "out of nothing.", "I'm fine."] },
+        { korean: "발표 걱정하지 마. 내가 뒤에서 든든하게 지켜줄게.", chunks: ["Don't worry about the presentation.", "I have", "your back."] },
+        { korean: "나는 배가 좀 불러 (상태)", chunks: ["I am", "kind of", "full."] },
+        { korean: "너 배 좀 부르니? (진행 의문)", chunks: ["Are you", "kind of", "full?"] },
+        { korean: "나 배 안 불렀었어 (과거 부정)", chunks: ["I wasn't", "kind of", "full."] },
+        { korean: "나는 이거 기분 나쁘게 받아들일 거야 (미래의 굳은 의지)", chunks: ["I'm going to start", "taking this", "personally."] },
+        { korean: "너 이거 기분 나쁘게 받아들이는 중이야? (현재 진행 의문)", chunks: ["Are you taking this", "personally?"] },
+        { korean: "나는 그거 기분 나쁘게 받아들이고 싶지 않았어 (과거 소망 부정)", chunks: ["I didn't want to", "take that", "personally."] },
+        { korean: "그건 호두 맛일 거야 (강한 추측)", chunks: ["That would be", "a nutty", "flavor."] },
+        { korean: "그건 호두 맛이 아닐 거야 (추측 부정)", chunks: ["That wouldn't be", "a nutty", "flavor."] },
+        { korean: "수지가 그거 만들었어 (과거)", chunks: ["Susie", "made", "them."] },
+        { korean: "수지가 그거 만들고 있는 중이었니? (과거 진행 의문)", chunks: ["Was Susie", "making", "them?"] },
+        { korean: "나 쿠키 좀 사고 싶어 (현재 소망)", chunks: ["I want to buy", "some cookies."] },
+        { korean: "너 쿠키 좀 사고 싶었니? (과거 소망 의문)", chunks: ["Did you want to buy", "some cookies?"] },
+        { korean: "나 쿠키 사려고 노력 중이야 (현재 의지/노력)", chunks: ["I am trying to", "buy some cookies."] },
+        { korean: "무슨 일 일어나는 중이야? (현재 진행 의문)", chunks: ["What", "is", "happening?"] },
+        { korean: "그는 심한 알러지를 가지고 있어 (상태)", chunks: ["He has got", "crazy allergies."] },
+        { korean: "그가 알러지를 가지고 있니? (상태 의문)", chunks: ["Does he", "have", "allergies?"] },
+        { korean: "나 심한 알러지를 가지고 있지 않았어 (과거 상태 부정)", chunks: ["I didn't have", "crazy allergies."] },
+        { korean: "나한테 말해봐, 친구! (명령)", chunks: ["Talk to me,", "buddy!"] },
+        { korean: "나한테 말하려고 시도하지 마 (부정 명령 + 미래 지향)", chunks: ["Don't try to", "talk to me."] },
+        { korean: "우리는 다른 음식으로 그걸 상쇄해야만 해 (압박/의무)", chunks: ["We have to", "cancel it out", "with other food."] }
+    ]
+};
+// ==========================================
+
+
+let state = {
+    score: 0,
+    combo: 0,
+    currentStage: 1,
+    qIndex: 0,
+    activeTiles: [], 
+    timer: null,
+    timeLeft: 30,
+    stage3SelectedChunks: [],
+    isAnimating: false,
+    gameState: 'start',
+    soundInitialized: false
+};
+
+/**
+ * ==========================================
+ * [효과음(Tone.js) 관리 객체]
+ * ==========================================
+ */
+const SoundFX = {
+    init() {
+        if (state.soundInitialized) return;
+        
+        // 정답 효과음 (밝은 화음)
+        this.synthSuccess = new Tone.PolySynth(Tone.Synth).toDestination();
+        this.synthSuccess.volume.value = -10;
+        
+        // 오답 효과음 (둔탁한 북소리)
+        this.synthFail = new Tone.MembraneSynth().toDestination();
+        this.synthFail.volume.value = -5;
+        
+        // 타일 깨짐 효과음 (날카로운 노이즈)
+        this.synthShatter = new Tone.NoiseSynth({
+            noise: { type: 'white' },
+            envelope: { attack: 0.005, decay: 0.1, sustain: 0, release: 0.1 }
+        }).toDestination();
+        this.synthShatter.volume.value = -10;
+
+        // 폭발 효과음 (무거운 노이즈)
+        this.synthExplosion = new Tone.NoiseSynth({
+            noise: { type: 'brown' },
+            envelope: { attack: 0.01, decay: 0.8, sustain: 0, release: 0.2 }
+        }).toDestination();
+        this.synthExplosion.volume.value = -5;
+
+        // UI 클릭음
+        this.synthClick = new Tone.Synth({
+            oscillator: { type: 'sine' },
+            envelope: { attack: 0.001, decay: 0.1, sustain: 0, release: 0.1 }
+        }).toDestination();
+        this.synthClick.volume.value = -15;
+
+        state.soundInitialized = true;
+    },
+    playSuccess() { if(state.soundInitialized) this.synthSuccess.triggerAttackRelease(["C5", "E5", "G5"], "8n"); },
+    playFail() { if(state.soundInitialized) this.synthFail.triggerAttackRelease("C2", "8n"); },
+    playShatter() { if(state.soundInitialized) this.synthShatter.triggerAttackRelease("16n"); },
+    playExplosion() { if(state.soundInitialized) this.synthExplosion.triggerAttackRelease("4n"); },
+    playClick() { if(state.soundInitialized) this.synthClick.triggerAttackRelease("C6", "32n"); }
+};
+
+const els = {
+    viewStart: document.getElementById('view-start'),
+    viewGame: document.getElementById('view-game'),
+    container: document.getElementById('game-container'),
+    bgImage: document.getElementById('background-image'),
+    tileContainer: document.getElementById('tile-container'),
+    score: document.getElementById('score'),
+    comboText: document.getElementById('combo-text'),
+    stageText: document.getElementById('stage-text'),
+    effectLayer: document.getElementById('effect-layer'),
+    stageAlert: document.getElementById('stage-alert'),
+    stageAlertText: document.getElementById('stage-alert-text'),
+    panels: {
+        waiting: document.getElementById('panel-waiting'),
+        1: document.getElementById('panel-stage1'),
+        2: document.getElementById('panel-stage2'),
+        3: document.getElementById('panel-stage3'),
+        result: document.getElementById('panel-result')
+    },
+    btnNextAction: document.getElementById('btn-next-action'),
+    resultMsg: document.getElementById('result-message')
+};
+
+function switchView(viewName) {
+    if (viewName === 'start') {
+        els.viewStart.style.opacity = '1';
+        els.viewStart.style.pointerEvents = 'auto';
+        els.viewGame.style.opacity = '0';
+        els.viewGame.style.pointerEvents = 'none';
+    } else if (viewName === 'game') {
+        els.viewStart.style.opacity = '0';
+        els.viewStart.style.pointerEvents = 'none';
+        els.viewGame.style.opacity = '1';
+        els.viewGame.style.pointerEvents = 'auto';
+    }
+}
+
+function switchPanel(panelName) {
+    Object.values(els.panels).forEach(p => {
+        p.classList.add('hidden');
+        p.classList.remove('flex');
+    });
+    els.panels[panelName].classList.remove('hidden');
+    els.panels[panelName].classList.add('flex');
+}
+
+function resetToHome() {
+    SoundFX.playClick();
+    clearInterval(state.timer);
+    state.gameState = 'start';
+    switchView('start');
+    switchPanel('waiting');
+}
+
+function startGame() {
+    // 브라우저 정책상 사용자 상호작용 후 오디오 컨텍스트 시작
+    Tone.start();
+    SoundFX.init();
+    SoundFX.playClick();
+
+    state.gameState = 'playing';
+    state.score = 0;
+    state.combo = 0;
+    state.currentStage = 1;
+    state.qIndex = 0;
+    
+    document.getElementById('target-score-display').innerText = GAME_CONFIG.TARGET_SCORE;
+    els.bgImage.style.backgroundImage = `url('${GAME_CONFIG.BACKGROUND_IMAGE_URL}')`;
+    
+    els.tileContainer.innerHTML = '';
+    state.activeTiles = [];
+    for (let i = 0; i < 16; i++) {
+        const tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.id = `tile-${i}`;
+        els.tileContainer.appendChild(tile);
+        state.activeTiles.push(i);
+    }
+
+    updateScoreUI();
+    switchView('game');
+    loadStage(1);
+}
+
+function updateScoreUI() {
+    els.score.innerText = state.score;
+    els.comboText.innerText = `${state.combo} COMBO!`;
+    if (state.combo >= 2) {
+        els.comboText.style.opacity = 1;
+        els.container.classList.add('combo-active');
+    } else {
+        els.comboText.style.opacity = 0;
+        els.container.classList.remove('combo-active');
+    }
+}
+
+function triggerShake() {
+    els.container.classList.remove('shake');
+    void els.container.offsetWidth; 
+    els.container.classList.add('shake');
+}
+
+function flashRed() {
+    els.container.classList.remove('flash-red');
+    void els.container.offsetWidth;
+    els.container.classList.add('flash-red');
+}
+
+function breakRandomTiles(count = 1) {
+    let broken = false;
+    // 파괴 개수에 따른 타격음 분기
+    if (count > 1) SoundFX.playExplosion();
+    else SoundFX.playShatter();
+
+    for (let i = 0; i < count; i++) {
+        if (state.activeTiles.length === 0) break;
+        const randIndex = Math.floor(Math.random() * state.activeTiles.length);
+        const tileIdNum = state.activeTiles[randIndex];
+        state.activeTiles.splice(randIndex, 1);
+        
+        const tileEl = document.getElementById(`tile-${tileIdNum}`);
+        if (tileEl) {
+            tileEl.classList.add('shattered');
+            createParticles(tileEl);
+            broken = true;
+        }
+    }
+    return broken;
+}
+
+function breakAllRemainingTiles() {
+    SoundFX.playExplosion();
+    state.activeTiles.forEach(tileIdNum => {
+        const tileEl = document.getElementById(`tile-${tileIdNum}`);
+        if (tileEl) {
+            setTimeout(() => {
+                tileEl.classList.add('shattered');
+                createParticles(tileEl);
+            }, Math.random() * 500);
+        }
+    });
+    state.activeTiles = [];
+}
+
+function createParticles(targetEl) {
+    const rect = targetEl.getBoundingClientRect();
+    const containerRect = els.effectLayer.getBoundingClientRect();
+    const centerX = rect.left - containerRect.left + rect.width / 2;
+    const centerY = rect.top - containerRect.top + rect.height / 2;
+
+    for (let i = 0; i < 8; i++) {
+        const p = document.createElement('div');
+        p.className = 'particle';
+        p.style.left = `${centerX}px`;
+        p.style.top = `${centerY}px`;
+        
+        const angle = Math.random() * Math.PI * 2;
+        const distance = 50 + Math.random() * 100;
+        p.style.setProperty('--tx', `${Math.cos(angle) * distance}px`);
+        p.style.setProperty('--ty', `${Math.sin(angle) * distance}px`);
+        
+        els.effectLayer.appendChild(p);
+        setTimeout(() => p.remove(), 800);
+    }
+}
+
+function showStageAlert(title, callback) {
+    switchPanel('waiting');
+    els.stageAlertText.innerText = title;
+    els.stageAlert.style.opacity = '1';
+    els.stageAlert.style.pointerEvents = 'auto';
+    
+    setTimeout(() => {
+        els.stageAlert.style.opacity = '0';
+        els.stageAlert.style.pointerEvents = 'none';
+        callback();
+    }, 1500);
+}
+
+function loadStage(stageNum) {
+    state.currentStage = stageNum;
+    state.qIndex = 0;
+    els.stageText.innerText = `STAGE ${stageNum}`;
+    
+    let title = "";
+    if (stageNum === 1) title = "STAGE 1\n진실의 방";
+    else if (stageNum === 2) title = "STAGE 2\n폭탄 해체";
+    else if (stageNum === 3) title = "FINAL STAGE\n필살기";
+    else {
+        gameClear();
+        return;
+    }
+
+    showStageAlert(title, () => {
+        if (stageNum === 1) renderStage1();
+        else if (stageNum === 2) renderStage2();
+        else if (stageNum === 3) renderStage3();
+    });
+}
+
+function showResult(isCorrect, pts, msg = "", nextCallback) {
+    state.isAnimating = true;
+    switchPanel('result');
+    
+    if (isCorrect) {
+        SoundFX.playSuccess();
+        state.score += pts;
+        state.combo++;
+        els.resultMsg.innerHTML = `<span class="text-green-500">CORRECT! +${pts}</span><br><span class="text-xl text-zinc-300 mt-2 block font-sans">${msg}</span>`;
+        els.btnNextAction.className = "btn-neon px-8 py-3 text-xl font-bold rounded mt-4";
+        els.btnNextAction.innerText = "NEXT >>";
+    } else {
+        SoundFX.playFail();
+        state.combo = 0;
+        triggerShake();
+        els.resultMsg.innerHTML = `<span class="text-red-500">FAILED!</span><br><span class="text-xl text-zinc-300 mt-2 block font-sans">${msg}</span>`;
+        els.btnNextAction.className = "btn-neon btn-red px-8 py-3 text-xl font-bold rounded mt-4";
+        els.btnNextAction.innerText = "NEXT >>";
+    }
+    
+    updateScoreUI();
+    
+    els.btnNextAction.onclick = () => {
+        SoundFX.playClick();
+        state.isAnimating = false;
+        nextCallback();
+    };
+}
+
+function checkStageProgress(dataArray) {
+    state.qIndex++;
+    if (state.qIndex >= dataArray.length) {
+        loadStage(state.currentStage + 1);
+    } else {
+        if (state.currentStage === 1) renderStage1();
+        else if (state.currentStage === 2) renderStage2();
+        else if (state.currentStage === 3) renderStage3();
+    }
+}
+
+// ================= STAGE 1 =================
+function renderStage1() {
+    switchPanel('1');
+    const data = GAME_CONFIG.STAGE_1_DATA[state.qIndex];
+    
+    els.panels[1].innerHTML = `
+        <div class="text-center w-full max-w-4xl">
+            <div class="mb-4 md:mb-8">
+                <p class="text-zinc-500 mb-2 text-sm md:text-base font-bold tracking-wider">KOREAN</p>
+                <p class="text-2xl md:text-4xl text-white font-sans">${data.korean}</p>
+            </div>
+            <div class="mb-8 md:mb-12">
+                <p class="text-zinc-500 mb-2 text-sm md:text-base font-bold tracking-wider">ENGLISH</p>
+                <p class="text-3xl md:text-5xl text-green-400 font-bold">${data.english}</p>
+            </div>
+            <div class="flex justify-center gap-6 md:gap-12">
+                <button onclick="handleStage1(true)" class="btn-neon w-32 md:w-48 h-16 md:h-20 text-3xl md:text-5xl font-bold rounded-lg border-2">O</button>
+                <button onclick="handleStage1(false)" class="btn-neon btn-red w-32 md:w-48 h-16 md:h-20 text-3xl md:text-5xl font-bold rounded-lg border-2">X</button>
+            </div>
+        </div>
+    `;
+}
+
+function handleStage1(selectedAnswer) {
+    if (state.isAnimating) return;
+    const data = GAME_CONFIG.STAGE_1_DATA[state.qIndex];
+    const isCorrect = (selectedAnswer === data.isCorrectPair);
+
+    if (isCorrect) {
+        breakRandomTiles(1);
+        showResult(true, 10, "타격 적중!", () => checkStageProgress(GAME_CONFIG.STAGE_1_DATA));
+    } else {
+        showResult(false, 0, `방어막에 막혔습니다.<br><span class="text-yellow-400 font-bold text-xl md:text-2xl mt-4 block">정답: ${data.english}</span>`, () => checkStageProgress(GAME_CONFIG.STAGE_1_DATA));
+    }
+}
+
+// ================= STAGE 2 =================
+function renderStage2() {
+    switchPanel('2');
+    const data = GAME_CONFIG.STAGE_2_DATA[state.qIndex];
+    state.timeLeft = 30;
+    
+    els.panels[2].innerHTML = `
+        <div class="w-full max-w-5xl flex flex-col items-center">
+            <div class="w-full h-3 md:h-4 bg-zinc-900 rounded-full mb-8 md:mb-10 border border-zinc-700 overflow-hidden relative">
+                <div id="timer-bar" class="h-full bg-red-500 timer-bar w-full"></div>
+            </div>
+            <p class="text-3xl md:text-5xl text-white mb-10 md:mb-14 text-center font-bold leading-tight">${data.question}</p>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6 w-full px-2 md:px-6">
+                ${data.options.map(opt => `
+                    <button onclick="handleStage2('${opt}')" class="btn-neon py-4 md:py-6 text-xl md:text-3xl rounded-xl font-bold tracking-wide shadow-lg">
+                        ${opt}
+                    </button>
+                `).join('')}
+            </div>
+        </div>
+    `;
+
+    clearInterval(state.timer);
+    const timerBar = document.getElementById('timer-bar');
+    state.timer = setInterval(() => {
+        state.timeLeft -= 0.1;
+        const percentage = Math.max(0, (state.timeLeft / 30) * 100);
+        if (timerBar) timerBar.style.width = `${percentage}%`;
+        
+        if (state.timeLeft <= 0) {
+            clearInterval(state.timer);
+            handleStage2(null);
+        }
+    }, 100);
+}
+
+function handleStage2(selectedOpt) {
+    if (state.isAnimating) return;
+    clearInterval(state.timer);
+    
+    const data = GAME_CONFIG.STAGE_2_DATA[state.qIndex];
+    const isCorrect = (selectedOpt === data.answer);
+
+    if (isCorrect) {
+        breakRandomTiles(3);
+        showResult(true, 20, "폭탄 해체 성공! 연쇄 폭발 발생!", () => checkStageProgress(GAME_CONFIG.STAGE_2_DATA));
+    } else {
+        flashRed();
+        state.score = Math.max(0, state.score - 5);
+        const reason = selectedOpt === null ? "TIME OVER!" : "잘못된 와이어를 잘랐습니다! (-5 PTS)";
+        
+        // 정답을 빈칸에 채워 넣어 전체 문장 완성
+        let fullSentence = data.question;
+        if (fullSentence.includes("_____")) {
+            fullSentence = fullSentence.replace("_____", `<span class="text-green-400">[ ${data.answer} ]</span>`);
+        } else {
+            fullSentence = `${data.question} (정답: ${data.answer})`;
+        }
+
+        showResult(false, 0, `${reason}<br><span class="text-yellow-400 font-bold text-xl md:text-2xl mt-4 block leading-relaxed">정답: ${fullSentence}</span>`, () => checkStageProgress(GAME_CONFIG.STAGE_2_DATA));
+    }
+}
+
+// ================= STAGE 3 =================
+function renderStage3() {
+    switchPanel('3');
+    const data = GAME_CONFIG.STAGE_3_DATA[state.qIndex];
+    let shuffledChunks = [...data.chunks].sort(() => Math.random() - 0.5);
+    state.stage3SelectedChunks = [];
+
+    els.panels[3].innerHTML = `
+        <div class="w-full max-w-6xl flex flex-col items-center">
+            <p class="text-lg md:text-2xl text-zinc-400 mb-6 md:mb-8 font-sans">MISSION: <span class="text-white font-bold">${data.korean}</span></p>
+            <div id="chunk-slots" class="flex flex-wrap justify-center gap-3 md:gap-4 mb-8 md:mb-12 min-h-[60px] md:min-h-[80px] w-full px-2 md:px-6">
+                ${data.chunks.map((_, i) => `<div id="slot-${i}" onclick="removeChunk(${i})" class="chunk-slot h-12 md:h-16 min-w-[80px] md:min-w-[120px] border-2 border-zinc-700 rounded-lg bg-black flex items-center justify-center px-4 md:px-6 transition-all duration-300 text-lg md:text-2xl font-bold"></div>`).join('')}
+            </div>
+            <div id="chunk-pool" class="flex flex-wrap justify-center gap-3 md:gap-5 px-2 md:px-6">
+                ${shuffledChunks.map((chunk, i) => `
+                    <button id="pool-btn-${i}" onclick="handleChunkClick('${chunk}', ${i})" class="btn-neon px-5 py-3 md:px-8 md:py-4 text-lg md:text-2xl font-bold rounded-lg shadow-xl bg-black">
+                        ${chunk}
+                    </button>
+                `).join('')}
+            </div>
+            <button onclick="resetStage3Chunks()" class="mt-6 md:mt-8 text-sm md:text-base text-zinc-500 hover:text-white underline font-sans">배열 초기화</button>
+        </div>
+    `;
+}
+
+function handleChunkClick(chunk, btnIndex) {
+    if (state.isAnimating) return;
+    SoundFX.playClick();
+    const data = GAME_CONFIG.STAGE_3_DATA[state.qIndex];
+    
+    const slotIndex = state.stage3SelectedChunks.length;
+    if (slotIndex >= data.chunks.length) return;
+
+    state.stage3SelectedChunks.push({ text: chunk, originalBtnIdx: btnIndex });
+    
+    document.getElementById(`pool-btn-${btnIndex}`).style.visibility = 'hidden';
+    
+    const slot = document.getElementById(`slot-${slotIndex}`);
+    slot.innerText = chunk;
+    slot.classList.add('filled');
+    slot.dataset.btnIdx = btnIndex; 
+
+    if (state.stage3SelectedChunks.length === data.chunks.length) {
+        setTimeout(checkStage3Answer, 300); 
+    }
+}
+
+function removeChunk(slotIndex) {
+    if (state.isAnimating || slotIndex >= state.stage3SelectedChunks.length) return;
+    SoundFX.playClick();
+    resetStage3Chunks();
+}
+
+function resetStage3Chunks() {
+    renderStage3(); 
+}
+
+function checkStage3Answer() {
+    const data = GAME_CONFIG.STAGE_3_DATA[state.qIndex];
+    const currentSentence = state.stage3SelectedChunks.map(c => c.text).join(' ');
+    const correctSentence = data.chunks.join(' ');
+    const isCorrect = (currentSentence === correctSentence);
+
+    if (isCorrect) {
+        state.isAnimating = true;
+        
+        const perfectEl = document.createElement('div');
+        perfectEl.className = 'perfect-text';
+        perfectEl.innerText = 'PERFECT!';
+        els.container.appendChild(perfectEl);
+        
+        breakAllRemainingTiles();
+        
+        setTimeout(() => {
+            perfectEl.remove();
+            showResult(true, 30, "필살기 적중! 메인 시스템 해킹 완료!", () => checkStageProgress(GAME_CONFIG.STAGE_3_DATA));
+        }, 2000);
+
+    } else {
+        triggerShake();
+        showResult(false, 0, `배열이 틀렸습니다!<br><span class="text-yellow-400 font-bold text-xl md:text-2xl mt-4 block">정답: ${correctSentence}</span>`, () => checkStageProgress(GAME_CONFIG.STAGE_3_DATA));
+    }
+}
+
+// ================= GAME CLEAR =================
+function gameClear() {
+    state.gameState = 'end';
+    switchPanel('result');
+    els.stageText.innerText = "MISSION CLEAR";
+    els.container.style.borderColor = "#4ade80";
+    
+    const isGoalReached = state.score >= GAME_CONFIG.TARGET_SCORE;
+    
+    els.resultMsg.innerHTML = `
+        <div class="text-4xl md:text-5xl mb-4 ${isGoalReached ? 'text-green-400' : 'text-zinc-300'} drop-shadow-md">
+            FINAL SCORE: ${state.score}
+        </div>
+        <div class="text-xl md:text-2xl text-white font-sans mt-4">
+            ${isGoalReached 
+                ? "🎉 목표 점수 달성! 비밀 정보가 완전히 해제되었습니다." 
+                : "목표 점수 도달 실패. 훈련을 다시 시작하세요."}
+        </div>
+    `;
+    
+    els.btnNextAction.className = "btn-neon px-8 py-3 text-xl font-bold rounded mt-8";
+    els.btnNextAction.innerText = "RETURN TO HOME";
+    els.btnNextAction.onclick = resetToHome;
+}
+
+window.onload = () => {
+    switchView('start');
+};
+</script>
+</body>
+</html>
